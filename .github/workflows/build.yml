@@ -5,7 +5,7 @@ on: [push, pull_request]
 permissions: {}
 
 env:
-  GOLANGCI_LINT_VERSION: v2.13
+  GOLANGCI_LINT_VERSION: v2.15
 
 jobs:
   build:
