@@ -334,12 +334,17 @@ func (r *Store) WatchTree(ctx context.Context, directory string, _ *store.ReadOp
 	nKey := normalize(directory)
 
 	get := getter(func() (any, error) {
-		pair, err := r.list(ctx, nKey)
+		pairs, err := r.list(ctx, nKey)
+		if errors.Is(err, store.ErrKeyNotFound) {
+			// Notify watchers with an empty list when the tree is empty (e.g. the root has been deleted).
+			return []*store.KVPair{}, nil
+		}
+
 		if err != nil {
 			return nil, err
 		}
 
-		return pair, nil
+		return pairs, nil
 	})
 
 	push := pusher(func(v any) {

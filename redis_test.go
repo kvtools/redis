@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,6 +100,76 @@ func TestRedisSentinelStore_withClientCluster(t *testing.T) {
 	testsuite.RunTestLock(t, kv)
 	testsuite.RunTestLockTTL(t, kv, lockTTL)
 	testsuite.RunTestTTL(t, kv, kvTTL)
+}
+
+func TestWatchTree_emptyTree(t *testing.T) {
+	testCases := []struct {
+		desc   string
+		keys   []string
+		action func(t *testing.T, kv store.Store, root string)
+	}{
+		{
+			desc: "delete root key",
+			keys: []string{""},
+			action: func(t *testing.T, kv store.Store, root string) {
+				t.Helper()
+				require.NoError(t, kv.Delete(t.Context(), root))
+			},
+		},
+		{
+			desc: "delete tree",
+			keys: []string{"", "/a"},
+			action: func(t *testing.T, kv store.Store, root string) {
+				t.Helper()
+				require.NoError(t, kv.DeleteTree(t.Context(), root))
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			kv := makeRedisClient(t, []string{testAddress}, nil)
+
+			root := "testWatchTreeEmpty_" + strings.ReplaceAll(test.desc, " ", "_")
+
+			for _, k := range test.keys {
+				require.NoError(t, kv.Put(t.Context(), root+k, []byte("v"), nil))
+			}
+
+			t.Cleanup(func() { _ = kv.DeleteTree(context.Background(), root) })
+
+			events, err := kv.WatchTree(t.Context(), root, nil)
+			require.NoError(t, err)
+
+			receiveWatchTreeEvent(t, events)
+
+			test.action(t, kv, root)
+
+			assert.Empty(t, receiveWatchTreeEvent(t, events))
+		})
+	}
+}
+
+func TestWatchTree_initialEmptyTree(t *testing.T) {
+	kv := makeRedisClient(t, []string{testAddress}, nil)
+
+	events, err := kv.WatchTree(t.Context(), "testWatchTreeInitialEmpty", nil)
+	require.NoError(t, err)
+
+	assert.Empty(t, receiveWatchTreeEvent(t, events))
+}
+
+func receiveWatchTreeEvent(t *testing.T, events <-chan []*store.KVPair) []*store.KVPair {
+	t.Helper()
+
+	select {
+	case event, ok := <-events:
+		require.True(t, ok, "watch channel closed")
+		return event
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for WatchTree event")
+		return nil
+	}
 }
 
 func TestWatchLoopLeadingAndTrailingDebounce(t *testing.T) {
